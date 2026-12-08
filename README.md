@@ -1,32 +1,31 @@
-# RunDelivery - App de Gestão para Entregadores
+﻿# RunDelivery - App de Gestão para Entregadores
 
-RunDelivery é um Progressive Web App (PWA) completo, construído para ajudar entregadores e motoristas autônomos a gerenciar suas finanças, rotinas de trabalho e manutenção de veículos de forma eficiente e intuitiva.
+RunDelivery é um Progressive Web App (PWA) para ajudar entregadores e motoristas autônomos a gerenciar finanças, rotina de trabalho e manutenção de veículos.
 
-O aplicativo foi projetado com foco na experiência móvel, permitindo o acesso rápido a todas as ferramentas essenciais para o dia a dia do profissional de entregas.
+O aplicativo foi projetado com foco no uso mobile e funciona com armazenamento local no dispositivo (offline-first), sem necessidade de login.
 
-## ✨ Funcionalidades Principais
+## Funcionalidades Principais
 
-*   **Dashboard Inteligente:** Uma visão geral e centralizada do seu desempenho financeiro mensal, incluindo receita líquida, bruta, despesas totais e progresso em relação às suas metas.
-*   **Rastreamento GPS Automático:** Inicie uma rota e deixe o aplicativo contar suas entregas automaticamente. Usando a geolocalização, ele detecta paradas fora da sua base e registra a entrega, com alertas sonoros e de vibração para sucesso e erros de GPS.
-*   **Registros Diários Detalhados:** Adicione registros manuais para cada dia de trabalho, incluindo a empresa, veículo, número de entregas, ganhos (diária, taxas, gorjetas) e quilometragem rodada. Marque também seus dias de folga.
-*   **Gestão de Custos:** Registre todas as suas despesas, categorizadas como fixas (ex: seguro) ou variáveis (ex: alimentação), para ter um controle preciso do seu lucro.
-*   **Controle de Abastecimento:** Anote cada abastecimento, informando o preço por litro, e o app calcula o valor total. Os dados são usados para calcular um custo de combustível realista nos seus relatórios.
-*   **Histórico de Manutenção:** Mantenha um registro de todos os serviços de manutenção do seu veículo, associando custos e quilometragem para um controle preventivo.
-*   **Gerenciamento de Ativos:** Cadastre múltiplas empresas para as quais trabalha e os veículos que utiliza, cada um com seus próprios detalhes, como forma de pagamento e consumo de combustível.
-*   **Relatórios Financeiros:** Visualize relatórios mensais detalhados com gráficos de ganhos diários e uma análise da composição de suas despesas.
-*   **Metas Financeiras:** Defina metas de ganhos mensais e acompanhe seu progresso com uma barra visual e motivadora.
-*   **Backup e Restauração:** Exporte todos os seus dados para um arquivo JSON seguro e importe-o a qualquer momento, garantindo que você nunca perca seu histórico.
+*   **Dashboard inteligente:** visão geral do desempenho financeiro mensal, incluindo receita líquida, bruta, despesas e progresso de metas.
+*   **Rastreamento GPS automático:** inicia uma rota e detecta paradas para apoiar a contagem de entregas (com configurações de tempo e raio).
+*   **Registros diários detalhados:** lançamentos por dia com empresa, veículo, entregas, ganhos e quilometragem. Suporte a dia de folga.
+*   **Gestão de custos:** controle de despesas fixas e variáveis.
+*   **Controle de abastecimento:** registro de abastecimentos com valor, litros e km.
+*   **Histórico de manutenção:** registro de serviços e custos por veículo.
+*   **Gerenciamento de ativos:** cadastro de empresas e veículos.
+*   **Relatórios financeiros:** análises e gráficos para acompanhamento.
+*   **Metas financeiras:** definição e acompanhamento de metas mensais.
+*   **Backup e restauração:** exportação/importação de dados em JSON.
 
-## 🛠️ Tecnologias Utilizadas
+## Tecnologias Utilizadas
 
 *   **Framework:** Next.js (React) com App Router
 *   **Linguagem:** TypeScript
-*   **Estilização:** Tailwind CSS & ShadCN/UI para componentes
-*   **Banco de Dados:** IndexedDB no navegador para armazenamento 100% offline
-*   **PWA:** Suporte completo para instalação no dispositivo móvel
-*   **Qualidade de Código:** ESLint e Prettier
+*   **Estilização:** Tailwind CSS & shadcn/ui
+*   **Banco de dados local:** IndexedDB no navegador (via `idb`)
+*   **PWA:** suporte para instalação no dispositivo
 
-## 🚀 Como Começar
+## Como Começar
 
 1.  **Instale as dependências:**
     ```bash
@@ -39,10 +38,11 @@ O aplicativo foi projetado com foco na experiência móvel, permitindo o acesso 
     ```
     O aplicativo estará disponível em `http://localhost:9002`.
 
-## ⚙️ Scripts Disponíveis
+## Scripts Disponíveis
 
-*   `npm run dev`: Inicia o servidor de desenvolvimento com Turbopack.
-*   `npm run build`: Compila o aplicativo para produção.
-*   `npm run start`: Inicia o servidor de produção após o build.
-*   `npm run lint`: Executa o ESLint para analisar o código em busca de erros e problemas de estilo.
-*   `npm run typecheck`: Executa o compilador TypeScript para verificar erros de tipo em todo o projeto.
+*   `npm run dev`: inicia o servidor de desenvolvimento com Turbopack.
+*   `npm run build`: compila o aplicativo para produção.
+*   `npm run start`: inicia o servidor de produção após o build.
+*   `npm run lint`: executa o ESLint.
+*   `npm run typecheck`: executa o TypeScript para verificação de tipos.
+*   `npm run test`: executa os testes automatizados (Vitest).

@@ -1,5 +1,4 @@
-// src/components/main-menu.tsx
-"use client";
+﻿"use client";
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -100,7 +99,7 @@ export function MainMenu({ onResetSession }: MainMenuProps) {
               onClick={() => { onResetSession(); setIsOpen(false); }}
             >
               <LogOut className="mr-3 h-5 w-5" />
-              Reiniciar Sessão
+              Reiniciar configurações locais
             </Button>
           </div>
         </div>

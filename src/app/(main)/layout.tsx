@@ -1,5 +1,4 @@
-// src/app/(main)/layout.tsx
-"use client";
+﻿"use client";
 
 import { useState } from 'react';
 import { Button } from "@/components/ui/button";
@@ -13,16 +12,14 @@ import { clearAllStops } from "@/lib/db";
 
 import { OfflineIndicator } from "@/components/ui/offline-indicator";
 import { OnboardingScreen } from "@/components/onboarding-screen";
-import { LoginScreen } from "@/components/login-screen";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { supabase } from "@/lib/supabase";
 
 export default function MainLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { isMounted, isDataLoaded, count, setCount, settings, setSettings, companies, vehicles, session, activeCompanyId, setActiveCompanyId } = useApp();
+  const { isMounted, isDataLoaded, count, setCount, settings, setSettings, companies, vehicles, activeCompanyId, setActiveCompanyId } = useApp();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [isResetSessionDialogOpen, setIsResetSessionDialogOpen] = useState(false);
 
@@ -32,18 +29,20 @@ export default function MainLayout({
     setIsResetDialogOpen(false); 
   };
 
-  const handleResetSession = async () => {
-    await supabase.auth.signOut();
-    localStorage.clear();
-    window.location.reload();
+  const handleResetSession = () => {
+    try {
+      localStorage.removeItem('runDeliverySettings');
+      localStorage.removeItem('runDeliveryLastCompany');
+    } catch (error) {
+      console.error('Falha ao limpar configurações locais', error);
+    } finally {
+      setIsResetSessionDialogOpen(false);
+      window.location.reload();
+    }
   };
 
   if (!isMounted || !isDataLoaded) {
     return <div className="flex h-screen w-screen items-center justify-center bg-background"><Truck className="h-16 w-16 animate-pulse text-primary" /></div>;
-  }
-
-  if (!session) {
-    return <LoginScreen onLoginSuccess={() => {}} />;
   }
 
   if (companies.length === 0 || vehicles.length === 0) {
@@ -89,16 +88,16 @@ export default function MainLayout({
 
       <AlertDialog open={isResetDialogOpen} onOpenChange={setIsResetDialogOpen}>
         <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Zerar contador?</AlertDialogTitle><AlertDialogDescription>Esta ação irá zerar o contador de entregas de hoje.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogHeader><AlertDialogTitle>Zerar contador?</AlertDialogTitle><AlertDialogDescription>Esta ação irá zerar o contador de entregas de hoje e limpar as paradas registradas para a contagem.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={confirmReset}>Sim, zerar</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={isResetSessionDialogOpen} onOpenChange={setIsResetSessionDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reiniciar Sessão?</AlertDialogTitle>
+            <AlertDialogTitle>Reiniciar configurações locais?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação limpará todos os dados de sessão do aplicativo (contadores, configurações salvas), mas não excluirá seus registros do banco de dados (empresas, veículos, etc.). Deseja continuar?
+              Esta ação vai limpar apenas configurações locais do aplicativo (como ajustes de rastreamento e empresa ativa). Seus registros, empresas, veículos e demais dados salvos no banco local não serão apagados.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
