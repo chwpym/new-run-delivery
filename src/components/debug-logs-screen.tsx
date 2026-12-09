@@ -1,15 +1,16 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { getLogs, clearLogs } from '@/lib/db';
 import { format } from 'date-fns';
-import { Trash2, RefreshCcw } from 'lucide-react';
+import { Trash2, RefreshCcw, Download } from 'lucide-react';
 import { ScrollArea } from './ui/scroll-area';
 
 export function DebugLogsScreen() {
   const [logs, setLogs] = useState<any[]>([]);
+  const [isExporting, setIsExporting] = useState(false);
 
   const loadLogs = async () => {
     const data = await getLogs();
@@ -24,6 +25,29 @@ export function DebugLogsScreen() {
     if (confirm("Tem certeza que deseja limpar todos os logs?")) {
       await clearLogs();
       await loadLogs();
+    }
+  };
+
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const data = await getLogs();
+      const payload = {
+        schema: 'rundelivery-logs',
+        exportedAt: new Date().toISOString(),
+        total: data.length,
+        logs: data,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `run-delivery-logs-${format(new Date(), 'yyyy-MM-dd-HHmmss')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      a.remove();
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -44,10 +68,13 @@ export function DebugLogsScreen() {
             <CardDescription>Ferramenta de diagnóstico (GPS e Background)</CardDescription>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" size="icon" onClick={loadLogs}>
+            <Button variant="outline" size="icon" onClick={handleExport} disabled={isExporting} title="Baixar logs">
+              <Download className="h-4 w-4" />
+            </Button>
+            <Button variant="outline" size="icon" onClick={loadLogs} title="Atualizar logs">
               <RefreshCcw className="h-4 w-4" />
             </Button>
-            <Button variant="destructive" size="icon" onClick={handleClear}>
+            <Button variant="destructive" size="icon" onClick={handleClear} title="Limpar logs">
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>

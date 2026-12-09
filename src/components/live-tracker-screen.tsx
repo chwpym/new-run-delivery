@@ -1,10 +1,10 @@
-// src/components/live-tracker-screen.tsx
+﻿// src/components/live-tracker-screen.tsx
 "use client";
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Plus, Minus, Play, Square, MapPin, PauseCircle, AlertTriangle, BookCheck } from "lucide-react";
+import { Plus, Minus, Play, Square, MapPin, PauseCircle, AlertTriangle, BookCheck, RefreshCw } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Settings, Status, DailyEntry, Vehicle, Stop } from '@/types';
 import type { Company } from '@/types/company';
@@ -14,8 +14,13 @@ import { getEntryById, saveDailyEntry, saveStop, clearAllStops, addLog } from '@
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
+const ENTER_STOP_RADIUS_M = 35;
+const EXIT_MOVE_RADIUS_M = 75;
+const MAX_ACCURACY_M = 120;
+const MIN_DUPLICATE_DISTANCE_M = 150;
+const GPS_RETRY_MS = 8000;
 
-function getDistanceInMeters(coord1: {latitude: number, longitude: number}, coord2: {latitude: number, longitude: number}) {
+function getDistanceInMeters(coord1: { latitude: number, longitude: number }, coord2: { latitude: number, longitude: number }) {
   const R = 6371e3;
   const lat1 = coord1.latitude * Math.PI / 180;
   const lat2 = coord2.latitude * Math.PI / 180;
@@ -39,215 +44,398 @@ interface LiveTrackerScreenProps {
 export function LiveTrackerScreen({ count, setCount, settings, companies, vehicles, activeCompanyId, setActiveCompanyId }: LiveTrackerScreenProps) {
   const [status, setStatus] = useState<Status>('Paused');
   const [origin, setOrigin] = useState<Company['baseLocation'] | null>(null);
-  
+  const [isTrackingDesired, setIsTrackingDesired] = useState(false);
+  const [lastFixAt, setLastFixAt] = useState<number | null>(null);
+  const [lastAccuracyM, setLastAccuracyM] = useState<number | null>(null);
+
   const watchIdRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<Status>(status);
-  
+  const originRef = useRef<Company['baseLocation'] | null>(origin);
+  const settingsRef = useRef<Settings>(settings);
+  const desiredTrackingRef = useRef(false);
+  const isRecordingStopRef = useRef(false);
+  const startWatchRef = useRef<() => void>(() => {});
+
   const [isEntryModalOpen, setIsEntryModalOpen] = useState(false);
   const [entryToEdit, setEntryToEdit] = useState<DailyEntry | null>(null);
   const { toast } = useToast();
 
   const isTracking = useMemo(() => status === 'Tracking Active', [status]);
-  
+
   const lastPositionRef = useRef<GeolocationCoordinates | null>(null);
+  const stopAnchorRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const stopStartTimeRef = useRef<number | null>(null);
-  const lastStopLocationRef = useRef<GeolocationCoordinates | null>(null);
+  const lastStopLocationRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const hasRecordedThisStopRef = useRef(false);
 
+  useEffect(() => { statusRef.current = status; }, [status]);
+  useEffect(() => { originRef.current = origin; }, [origin]);
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
 
-  const requestWakeLock = async () => { if ('wakeLock' in navigator) { try { wakeLockRef.current = await navigator.wakeLock.request('screen'); addLog("WakeLock acquired"); } catch (err: any) { addLog("WakeLock falhou", { error: err.message }, 'error'); console.error(`${err.name}, ${err.message}`); } } else { addLog("WakeLock não suportado no navegador", {}, 'warn'); } };
-  const releaseWakeLock = async () => { if (wakeLockRef.current) { await wakeLockRef.current.release(); wakeLockRef.current = null; addLog("WakeLock released"); } };
-
-  // Registrar mudanças de visibilidade (app foi pra background)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      addLog(`App visibility: ${document.visibilityState}`);
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  const clearRetry = useCallback(() => {
+    if (retryTimeoutRef.current) {
+      clearTimeout(retryTimeoutRef.current);
+      retryTimeoutRef.current = null;
+    }
   }, []);
 
-  // Função para lidar com o INCREMENTO manual
+  const requestWakeLock = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
+      addLog('WakeLock não suportado no navegador', {}, 'warn');
+      return;
+    }
+    try {
+      if (wakeLockRef.current) return;
+      wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
+      addLog('WakeLock adquirido');
+      wakeLockRef.current?.addEventListener?.('release', () => {
+        wakeLockRef.current = null;
+        addLog('WakeLock liberado pelo sistema');
+      });
+    } catch (err: any) {
+      addLog('WakeLock falhou', { error: err?.message || String(err) }, 'warn');
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    try {
+      if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+        addLog('WakeLock liberado');
+      }
+    } catch (err: any) {
+      wakeLockRef.current = null;
+      addLog('Falha ao liberar WakeLock', { error: err?.message || String(err) }, 'warn');
+    }
+  }, []);
+
+  const clearWatch = useCallback(() => {
+    if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }, []);
+
+  // Visibilidade: log + tenta recuperar wake lock/watch quando volta para tela
+  useEffect(() => {
+    const handleVisibilityChange = async () => {
+      const state = document.visibilityState;
+      addLog(`App visibility: ${state}`);
+      if (state === 'visible' && desiredTrackingRef.current) {
+        await requestWakeLock();
+        if (watchIdRef.current === null) {
+          addLog('Reiniciando watchPosition após retorno de visibilidade');
+          startWatchRef.current();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [requestWakeLock]);
+
   const handleManualIncrement = () => {
-    if (!navigator.geolocation) return alert("GPS não suportado para registrar a localização.");
-    
-    // Pega a localização atual para salvar o ponto da entrega manual
+    if (!navigator.geolocation) return alert('GPS não suportado para registrar a localização.');
+
     navigator.geolocation.getCurrentPosition(async (position) => {
       const newStop: Stop = {
         id: new Date().toISOString(),
         timestamp: Date.now(),
+        date: format(new Date(), 'yyyy-MM-dd'),
         location: { latitude: position.coords.latitude, longitude: position.coords.longitude },
-        status: 'confirmed', // Salva como confirmado para manual
+        status: 'confirmed', // manual (Etapa 4 vai ajustar semântica)
+        source: 'manual',
+        counted: true,
+        accuracyM: position.coords.accuracy,
       };
       await saveStop(newStop);
       setCount((prev: number) => prev + 1);
       toast({
-          title: "Parada Manual Adicionada!",
-          description: "Entrega registrada com sucesso.",
+        title: 'Parada manual adicionada!',
+        description: 'Entrega registrada com sucesso.',
       });
-      vibrateSuccess(); // Vibra para dar feedback
-    }, () => {
-      alert("Não foi possível obter a localização para a contagem manual. A entrega não foi registrada.");
-    }, { enableHighAccuracy: true });
+      vibrateSuccess();
+    }, (err) => {
+      addLog('Falha no GPS ao adicionar parada manual', { code: err.code, message: err.message }, 'error');
+      alert('Não foi possível obter a localização para a contagem manual. A entrega não foi registrada.');
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   };
-  
-  // Função para lidar com o DECREMENTO manual
+
   const handleManualDecrement = () => {
     if (count <= 0) {
       toast({
-        variant: "destructive",
-        title: "Contador já está em zero",
-        description: "Não é possível diminuir abaixo de zero.",
+        variant: 'destructive',
+        title: 'Contador já está em zero',
+        description: 'Não é possível diminuir abaixo de zero.',
       });
       vibrateError();
       return;
     }
-    setCount((prev: number) => Math.max(0, prev - 1));
+    const next = Math.max(0, count - 1);
+    setCount(next);
     vibrateSuccess();
     toast({
-      title: "Entrega removida",
-      description: `Contador: ${count - 1}`,
+      title: 'Entrega removida',
+      description: `Contador: ${next}`,
     });
   };
 
-  const checkAndRecordStop = useCallback(async (currentCoords: GeolocationCoordinates) => {
-    if (!stopStartTimeRef.current || !settings.autoCount || !origin) return;
-    if (hasRecordedThisStopRef.current) return; // Se já gravou nesta parada, ignora
+  const checkAndRecordStop = useCallback(async (coords: { latitude: number; longitude: number; accuracy?: number }) => {
+    const currentOrigin = originRef.current;
+    const currentSettings = settingsRef.current;
+
+    if (!stopStartTimeRef.current || !currentSettings.autoCount || !currentOrigin) return;
+    if (hasRecordedThisStopRef.current || isRecordingStopRef.current) return;
 
     const now = Date.now();
-    const timeStopped = (now - stopStartTimeRef.current) / 1000;
+    const timeStoppedSec = (now - stopStartTimeRef.current) / 1000;
+    if (timeStoppedSec < currentSettings.stopDuration) return;
 
-    if (timeStopped >= settings.stopDuration) {
-      // Verifica se a parada está fora da base
-      const distanceFromOrigin = getDistanceInMeters(currentCoords, origin);
-      if (distanceFromOrigin < settings.baseRadius) return;
+    const distanceFromOrigin = getDistanceInMeters(coords, currentOrigin);
+    if (distanceFromOrigin < currentSettings.baseRadius) {
+      addLog('Parada ignorada: dentro do raio da base', { distanceFromOrigin, baseRadius: currentSettings.baseRadius });
+      return;
+    }
 
-      // Verifica se a parada é muito perto da última registrada para evitar duplicatas
-      if (lastStopLocationRef.current) {
-        const distanceFromLastStop = getDistanceInMeters(currentCoords, lastStopLocationRef.current);
-        if (distanceFromLastStop < 150) return;
+    if (lastStopLocationRef.current) {
+      const distanceFromLastStop = getDistanceInMeters(coords, lastStopLocationRef.current);
+      if (distanceFromLastStop < MIN_DUPLICATE_DISTANCE_M) {
+        addLog('Parada ignorada: muito próxima da última parada registrada', { distanceFromLastStop });
+        return;
       }
-      
+    }
+
+    if (isRecordingStopRef.current || hasRecordedThisStopRef.current) return;
+    isRecordingStopRef.current = true;
+    try {
       const newStop: Stop = {
         id: new Date().toISOString(),
         timestamp: now,
-        location: { latitude: currentCoords.latitude, longitude: currentCoords.longitude },
+        date: format(new Date(now), 'yyyy-MM-dd'),
+        location: { latitude: coords.latitude, longitude: coords.longitude },
         status: 'pending',
+        source: 'auto',
+        counted: false,
+        accuracyM: typeof coords.accuracy === 'number' ? coords.accuracy : undefined,
+        distanceFromBaseM: Math.round(distanceFromOrigin),
       };
       await saveStop(newStop);
 
       toast({
-        title: "Parada Automática Detectada!",
-        description: "Verifique na tela de auditoria para confirmar a entrega.",
+        title: 'Parada automática detectada!',
+        description: 'Verifique na tela de auditoria para confirmar a entrega.',
       });
       playSuccessSound();
       vibrateSuccess();
 
-      lastStopLocationRef.current = currentCoords;
-      stopStartTimeRef.current = null; 
-      hasRecordedThisStopRef.current = true; // Seta como gravada
-      addLog("Parada automática registrada!", { coords: currentCoords, timeStopped });
+      lastStopLocationRef.current = { latitude: coords.latitude, longitude: coords.longitude };
+      stopStartTimeRef.current = null;
+      stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
+      hasRecordedThisStopRef.current = true;
+      addLog('Parada automática registrada (pendente)', {
+        coords: { latitude: coords.latitude, longitude: coords.longitude },
+        timeStoppedSec,
+        distanceFromOrigin,
+        accuracyM: coords.accuracy ?? null,
+      });
+    } catch (error: any) {
+      addLog('Falha ao salvar parada automática', { error: error?.message || String(error) }, 'error');
+    } finally {
+      isRecordingStopRef.current = false;
     }
-  }, [settings, origin, toast]);
+  }, [toast]);
 
   const processNewPosition = useCallback(async (position: GeolocationPosition) => {
-    if (statusRef.current !== 'Tracking Active') return;
-    
+    if (!desiredTrackingRef.current) return;
+
     const { coords } = position;
     const now = Date.now();
+    setLastFixAt(now);
+    setLastAccuracyM(typeof coords.accuracy === 'number' ? Math.round(coords.accuracy) : null);
+
+    if (typeof coords.accuracy === 'number' && coords.accuracy > MAX_ACCURACY_M) {
+      addLog('Fix GPS ignorado por baixa precisão', { accuracyM: coords.accuracy, maxAccuracyM: MAX_ACCURACY_M }, 'warn');
+      return;
+    }
+
+    const currentPoint = { latitude: coords.latitude, longitude: coords.longitude };
 
     if (!lastPositionRef.current) {
       lastPositionRef.current = coords;
+      stopAnchorRef.current = currentPoint;
+      addLog('Primeiro fix GPS recebido', { accuracyM: coords.accuracy ?? null });
       return;
     }
 
-    const distanceMoved = getDistanceInMeters(lastPositionRef.current, coords);
+    const anchor = stopAnchorRef.current || { latitude: lastPositionRef.current.latitude, longitude: lastPositionRef.current.longitude };
+    const distanceFromAnchor = getDistanceInMeters(anchor, currentPoint);
 
-    if (distanceMoved > 50) { // Se moveu, reseta o timer de parada
+    if (distanceFromAnchor > EXIT_MOVE_RADIUS_M) {
+      // Movimento real: reseta candidato de parada
       lastPositionRef.current = coords;
-      stopStartTimeRef.current = null; 
-      hasRecordedThisStopRef.current = false; // Reseta o estado para nova parada
-    } else { // Se não se moveu (ou moveu pouco)
-      if (!stopStartTimeRef.current) { // Se o timer não foi iniciado, inicie agora
+      stopAnchorRef.current = currentPoint;
+      stopStartTimeRef.current = null;
+      hasRecordedThisStopRef.current = false;
+      return;
+    }
+
+    if (distanceFromAnchor <= ENTER_STOP_RADIUS_M) {
+      // Parado (com histerese)
+      lastPositionRef.current = coords;
+      if (!stopStartTimeRef.current) {
         stopStartTimeRef.current = now;
+        stopAnchorRef.current = currentPoint;
+        addLog('Candidato a parada iniciado', { accuracyM: coords.accuracy ?? null });
       }
-      await checkAndRecordStop(coords);
+      await checkAndRecordStop({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy });
+      return;
+    }
+
+    // Zona intermediária (35m-75m): não reseta timer para evitar oscilação, mas também não inicia novo timer.
+    lastPositionRef.current = coords;
+    if (stopStartTimeRef.current) {
+      await checkAndRecordStop({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy });
     }
   }, [checkAndRecordStop]);
 
-  // Efeito para forçar a verificação do tempo parado periodicamente
-  useEffect(() => {
-    let intervalId: NodeJS.Timeout | null = null;
+  const scheduleGpsRetry = useCallback(() => {
+    clearRetry();
+    if (!desiredTrackingRef.current) return;
+    retryTimeoutRef.current = setTimeout(() => {
+      if (!desiredTrackingRef.current) return;
+      addLog('Tentando reiniciar GPS automaticamente');
+      startWatchRef.current();
+    }, GPS_RETRY_MS);
+  }, [clearRetry]);
 
-    if (isTracking) {
-      intervalId = setInterval(() => {
-        if (stopStartTimeRef.current && lastPositionRef.current) {
-          checkAndRecordStop(lastPositionRef.current);
-        }
-      }, 5000); // Verifica a cada 5 segundos
+  const startWatch = useCallback(() => {
+    if (!desiredTrackingRef.current) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setStatus('GPS Error');
+      statusRef.current = 'GPS Error';
+      addLog('Geolocalização não suportada', {}, 'error');
+      return;
     }
 
-    return () => {
-      if (intervalId) clearInterval(intervalId);
-    };
-  }, [isTracking, checkAndRecordStop]);
+    clearWatch();
+    clearRetry();
 
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        if (!desiredTrackingRef.current) return;
+        if (statusRef.current !== 'Tracking Active') {
+          setStatus('Tracking Active');
+          statusRef.current = 'Tracking Active';
+        }
+        void processNewPosition(position);
+      },
+      (error) => {
+        console.error('Erro GPS:', error);
+        setStatus('GPS Error');
+        statusRef.current = 'GPS Error';
+        playErrorSound();
+        vibrateError();
+        addLog('Erro de GPS', { code: error.code, message: error.message }, 'error');
+        clearWatch();
+        scheduleGpsRetry();
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+
+    addLog('watchPosition iniciado/reiniciado');
+  }, [clearRetry, clearWatch, processNewPosition, scheduleGpsRetry]);
+
+  useEffect(() => {
+    startWatchRef.current = startWatch;
+  }, [startWatch]);
+
+  // Verificação periódica por tempo (caso não cheguem novos fixes)
+  useEffect(() => {
+    if (!isTrackingDesired) return;
+    const intervalId = setInterval(() => {
+      if (!desiredTrackingRef.current) return;
+      const last = lastPositionRef.current;
+      if (stopStartTimeRef.current && last) {
+        void checkAndRecordStop({ latitude: last.latitude, longitude: last.longitude, accuracy: last.accuracy });
+      }
+    }, 5000);
+    return () => clearInterval(intervalId);
+  }, [isTrackingDesired, checkAndRecordStop]);
 
   const handleToggleTracking = async () => {
-    if (isTracking) {
-      if (watchIdRef.current !== null) { navigator.geolocation.clearWatch(watchIdRef.current); watchIdRef.current = null; }
+    if (isTrackingDesired) {
+      desiredTrackingRef.current = false;
+      setIsTrackingDesired(false);
+      clearRetry();
+      clearWatch();
       setStatus('Paused');
       statusRef.current = 'Paused';
       setOrigin(null);
-      releaseWakeLock();
-      lastPositionRef.current = null;
+      originRef.current = null;
       stopStartTimeRef.current = null;
-      addLog("Rastreamento pausado");
+      stopAnchorRef.current = null;
+      lastPositionRef.current = null;
+      hasRecordedThisStopRef.current = false;
+      isRecordingStopRef.current = false;
+      await releaseWakeLock();
+      addLog('Rastreamento pausado pelo usuário');
       return;
     }
-    if (!navigator.geolocation) { return alert("Geolocalização não é suportada."); }
-    if (!activeCompanyId) { return alert("Selecione uma empresa."); }
+
+    if (!navigator.geolocation) { return alert('Geolocalização não é suportada.'); }
+    if (!activeCompanyId) { return alert('Selecione uma empresa.'); }
     const selectedCompany = companies.find(c => c.id === activeCompanyId);
-    if (!selectedCompany?.baseLocation) { return alert("Empresa sem base cadastrada."); }
-    
-    // O reset agora deve ser feito manualmente ou ao Encerrar Dia.
+    if (!selectedCompany?.baseLocation) { return alert('Empresa sem base cadastrada.'); }
+
+    desiredTrackingRef.current = true;
+    setIsTrackingDesired(true);
     setOrigin(selectedCompany.baseLocation);
+    originRef.current = selectedCompany.baseLocation;
     setStatus('Tracking Active');
     statusRef.current = 'Tracking Active';
-    requestWakeLock();
+    setLastFixAt(null);
+    setLastAccuracyM(null);
     lastPositionRef.current = null;
+    stopAnchorRef.current = null;
     stopStartTimeRef.current = null;
     lastStopLocationRef.current = null;
-    
-    watchIdRef.current = navigator.geolocation.watchPosition(processNewPosition, (error) => {
-      console.error("Erro GPS:", error);
-      setStatus('GPS Error');
-      statusRef.current = 'GPS Error';
-      playErrorSound();
-      vibrateError();
-      addLog("Erro de GPS", { code: error.code, message: error.message }, 'error');
-    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
-    
-    addLog("Rastreamento iniciado", { origin, settings });
+    hasRecordedThisStopRef.current = false;
+    isRecordingStopRef.current = false;
+
+    await requestWakeLock();
+    startWatch();
+    addLog('Rastreamento iniciado', {
+      companyId: selectedCompany.id,
+      origin: selectedCompany.baseLocation,
+      settings: settingsRef.current,
+    });
   };
-  
+
+  const handleRetryGpsNow = () => {
+    if (!desiredTrackingRef.current) return;
+    addLog('Tentativa manual de reiniciar GPS');
+    startWatch();
+  };
+
   const handleEndDay = async () => {
-    if (isTracking) handleToggleTracking();
-    
+    if (isTrackingDesired) await handleToggleTracking();
+
     const todayId = format(new Date(), 'yyyy-MM-dd');
     let entry = await getEntryById(todayId);
-    
+
     if (entry) {
-        entry.deliveriesCount = count;
+      entry.deliveriesCount = count;
     } else {
-        entry = {
-            id: todayId,
-            date: todayId,
-            isDayOff: false,
-            companyId: activeCompanyId || undefined,
-            deliveriesCount: count,
-        }
+      entry = {
+        id: todayId,
+        date: todayId,
+        isDayOff: false,
+        companyId: activeCompanyId || undefined,
+        deliveriesCount: count,
+      }
     }
     setEntryToEdit(entry);
     setIsEntryModalOpen(true);
@@ -261,16 +449,21 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     await clearAllStops();
   };
 
-
   useEffect(() => {
     return () => {
-      if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
-      releaseWakeLock();
-    }
-  }, []);
+      desiredTrackingRef.current = false;
+      clearRetry();
+      clearWatch();
+      void releaseWakeLock();
+    };
+  }, [clearRetry, clearWatch, releaseWakeLock]);
 
   const StatusDisplay = () => {
-    const statusInfo: Record<Status, { icon: JSX.Element; text: string; color: string; }> = { "Paused": { icon: <PauseCircle className="h-4 w-4" />, text: "Pausado", color: "text-muted-foreground" }, "Tracking Active": { icon: <MapPin className="h-4 w-4" />, text: "Rastreamento Ativo", color: "text-primary" }, "GPS Error": { icon: <AlertTriangle className="h-4 w-4" />, text: "Erro de GPS", color: "text-destructive" } };
+    const statusInfo: Record<Status, { icon: JSX.Element; text: string; color: string; }> = {
+      'Paused': { icon: <PauseCircle className="h-4 w-4" />, text: 'Pausado', color: 'text-muted-foreground' },
+      'Tracking Active': { icon: <MapPin className="h-4 w-4" />, text: 'Rastreamento Ativo', color: 'text-primary' },
+      'GPS Error': { icon: <AlertTriangle className="h-4 w-4" />, text: 'Erro de GPS (tentando recuperar)', color: 'text-destructive' }
+    };
     const currentStatus = statusInfo[status];
     return <div className={`flex items-center justify-center gap-2 text-sm font-medium ${currentStatus.color}`}>{currentStatus.icon}<span>{currentStatus.text}</span></div>;
   };
@@ -279,34 +472,45 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     <>
       <div className="flex flex-col items-center justify-between p-4 flex-1">
         <div className="w-full max-w-xs space-y-6 text-center">
-            <Select value={activeCompanyId || ''} onValueChange={setActiveCompanyId} disabled={isTracking}>
-                <SelectTrigger><SelectValue placeholder="Selecione uma empresa..." /></SelectTrigger>
-                <SelectContent>{companies.length > 0 ? companies.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>) : <div className="p-2 text-sm text-muted-foreground">Nenhuma empresa.</div>}</SelectContent>
-            </Select>
-            <Card className="w-full max-w-xs shadow-lg bg-card mx-auto">
-                <CardContent className="p-6">
-                    <p className="text-sm text-muted-foreground">Entregas Confirmadas</p>
-                    <p className="text-8xl font-bold tracking-tighter text-primary">{count}</p>
-                </CardContent>
-            </Card>
-            <div className="flex w-full max-w-xs gap-4">
-                <Button variant="outline" size="lg" className="flex-1" onClick={handleManualDecrement}><Minus className="h-5 w-5 mr-2" /> -1</Button>
-                <Button size="lg" className="flex-1" onClick={handleManualIncrement}><Plus className="h-5 w-5 mr-2" /> +1</Button>
-            </div>
-            <StatusDisplay />
+          <Select value={activeCompanyId || ''} onValueChange={setActiveCompanyId} disabled={isTrackingDesired}>
+            <SelectTrigger><SelectValue placeholder="Selecione uma empresa..." /></SelectTrigger>
+            <SelectContent>{companies.length > 0 ? companies.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>) : <div className="p-2 text-sm text-muted-foreground">Nenhuma empresa.</div>}</SelectContent>
+          </Select>
+          <Card className="w-full max-w-xs shadow-lg bg-card mx-auto">
+            <CardContent className="p-6">
+              <p className="text-sm text-muted-foreground">Entregas Confirmadas</p>
+              <p className="text-8xl font-bold tracking-tighter text-primary">{count}</p>
+            </CardContent>
+          </Card>
+          <div className="flex w-full max-w-xs gap-4">
+            <Button variant="outline" size="lg" className="flex-1" onClick={handleManualDecrement}><Minus className="h-5 w-5 mr-2" /> -1</Button>
+            <Button size="lg" className="flex-1" onClick={handleManualIncrement}><Plus className="h-5 w-5 mr-2" /> +1</Button>
+          </div>
+          <StatusDisplay />
+          {isTrackingDesired && (
+            <p className="text-xs text-muted-foreground">
+              {lastFixAt ? `Último GPS: ${format(new Date(lastFixAt), 'HH:mm:ss')}` : 'Aguardando sinal GPS...'}
+              {lastAccuracyM !== null ? ` • Precisão ~${lastAccuracyM}m` : ''}
+            </p>
+          )}
         </div>
 
         <div className="w-full max-w-xs space-y-2">
-            <Button size="lg" className="w-full h-14 text-lg font-bold" onClick={handleEndDay} variant="secondary">
-                <BookCheck className="h-6 w-6 mr-3" /> Encerrar Dia e Registrar
+          {isTrackingDesired && status === 'GPS Error' && (
+            <Button size="lg" className="w-full" onClick={handleRetryGpsNow} variant="outline">
+              <RefreshCw className="h-5 w-5 mr-2" /> Tentar GPS agora
             </Button>
-            <Button size="lg" className="w-full h-16 text-lg font-bold" onClick={handleToggleTracking} variant={isTracking ? "destructive" : "default"}>
-                {isTracking ? <><Square className="h-6 w-6 mr-3" /> Parar Rota</> : <><Play className="h-6 w-6 mr-3" /> Iniciar Rota</>}
-            </Button>
+          )}
+          <Button size="lg" className="w-full h-14 text-lg font-bold" onClick={handleEndDay} variant="secondary">
+            <BookCheck className="h-6 w-6 mr-3" /> Encerrar Dia e Registrar
+          </Button>
+          <Button size="lg" className="w-full h-16 text-lg font-bold" onClick={handleToggleTracking} variant={isTrackingDesired ? 'destructive' : 'default'}>
+            {isTrackingDesired ? <><Square className="h-6 w-6 mr-3" /> Parar Rota</> : <><Play className="h-6 w-6 mr-3" /> Iniciar Rota</>}
+          </Button>
         </div>
       </div>
 
-       <AddEntryModal
+      <AddEntryModal
         isOpen={isEntryModalOpen}
         onClose={() => setIsEntryModalOpen(false)}
         onSave={handleSaveEntry}
