@@ -9,7 +9,7 @@ import type { Refuel } from '@/types/refuel';
 import type { Maintenance } from '@/types/maintenance';
 import type { Goal } from '@/types/goal';
 import type { FixedPayment } from '@/types/fixedPayment';
-import type { Stop } from '@/types/stop';
+import type { Stop, StopCorrection, LocationProfile } from '@/types/stop';
 
 
 interface RunDeliveryDBSchema extends DBSchema {
@@ -55,26 +55,44 @@ interface RunDeliveryDBSchema extends DBSchema {
   stops: {
     key: string;
     value: Stop;
-    indexes: { 'by-status': string };
+    indexes: { 'by-status': string; 'by-date': string };
   };
   app_logs: {
     key: string;
     value: { id: string; timestamp: number; message: string; data?: any; level: 'info' | 'warn' | 'error' };
     indexes: { 'by-timestamp': number };
   };
+  stop_corrections: {
+    key: string;
+    value: StopCorrection;
+    indexes: { 'by-stopId': string; 'by-date': string };
+  };
+  location_profiles: {
+    key: string;
+    value: LocationProfile;
+    indexes: { 'by-lastSeenAt': number };
+  };
 }
 
 const DB_NAME = 'RunDeliveryDB';
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 
 let dbInstance: ReturnType<typeof openDB<RunDeliveryDBSchema>> | null = null;
+
+function getDateFromTimestamp(timestamp: number) {
+  const d = new Date(timestamp);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 export const getDb = () => {
   if (dbInstance) return dbInstance;
   dbInstance =
   openDB<RunDeliveryDBSchema>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion, newVersion, transaction) {
-      console.log(`Atualizando banco de dados da versÃ£o ${oldVersion} para ${newVersion}`);
+    upgrade(db, oldVersion, _newVersion, transaction) {
+      console.log(`Atualizando banco de dados da versão ${oldVersion} para ${DB_VERSION}`);
 
       if (oldVersion < 1) {
         if (!db.objectStoreNames.contains('companies')) {
@@ -112,9 +130,12 @@ export const getDb = () => {
         }
       }
       if (oldVersion < 4) {
-        transaction.objectStore('refuels').createIndex('by-vehicle', 'vehicleId');
-        transaction.objectStore('maintenances').createIndex('by-vehicle', 'vehicleId');
-        transaction.objectStore('daily_entries').createIndex('by-vehicle', 'vehicleId');
+        const refuels = transaction.objectStore('refuels');
+        if (!refuels.indexNames.contains('by-vehicle')) refuels.createIndex('by-vehicle', 'vehicleId');
+        const maints = transaction.objectStore('maintenances');
+        if (!maints.indexNames.contains('by-vehicle')) maints.createIndex('by-vehicle', 'vehicleId');
+        const entries = transaction.objectStore('daily_entries');
+        if (!entries.indexNames.contains('by-vehicle')) entries.createIndex('by-vehicle', 'vehicleId');
       }
       if (oldVersion < 5) {
         if (!db.objectStoreNames.contains('fixed_payments')) {
@@ -135,10 +156,33 @@ export const getDb = () => {
           store.createIndex('by-timestamp', 'timestamp');
         }
       }
+      if (oldVersion < 8) {
+        const stopsStore = transaction.objectStore('stops');
+        if (!stopsStore.indexNames.contains('by-date')) {
+          stopsStore.createIndex('by-date', 'date');
+        }
+        if (!db.objectStoreNames.contains('stop_corrections')) {
+          const store = db.createObjectStore('stop_corrections', { keyPath: 'id' });
+          store.createIndex('by-stopId', 'stopId');
+          store.createIndex('by-date', 'date');
+        }
+        if (!db.objectStoreNames.contains('location_profiles')) {
+          const store = db.createObjectStore('location_profiles', { keyPath: 'id' });
+          store.createIndex('by-lastSeenAt', 'lastSeenAt');
+        }
+      }
     },
   });
   return dbInstance;
 };
+
+function normalizeStop(stop: Stop): Stop {
+  const timestamp = typeof stop.timestamp === 'number' ? stop.timestamp : Date.now();
+  const date = stop.date || getDateFromTimestamp(timestamp);
+  const counted = typeof stop.counted === 'boolean' ? stop.counted : stop.status === 'confirmed';
+  const source = stop.source || (stop.status === 'confirmed' ? 'manual' : 'auto');
+  return { ...stop, timestamp, date, counted, source };
+}
 
 
 // Companies
@@ -237,13 +281,44 @@ export async function deleteFixedPayment(id: string) {
 
 // Stops
 export async function getAllStopsByStatus(status: Stop['status']) { return (await getDb()).getAllFromIndex('stops', 'by-status', status); }
+export async function getAllStopsByDate(date: string) {
+  const db = await getDb();
+  try {
+    const stops = await db.getAllFromIndex('stops', 'by-date', date);
+    return stops.map(normalizeStop).sort((a, b) => a.timestamp - b.timestamp);
+  } catch {
+    const all = await db.getAll('stops');
+    return all.map(normalizeStop).filter(s => s.date === date).sort((a, b) => a.timestamp - b.timestamp);
+  }
+}
+export async function getAllStops() {
+  const db = await getDb();
+  const stops = await db.getAll('stops');
+  return stops.map(normalizeStop).sort((a, b) => b.timestamp - a.timestamp);
+}
 export async function saveStop(stop: Stop) { 
-  const res = await (await getDb()).put('stops', stop);
+  const res = await (await getDb()).put('stops', normalizeStop(stop));
   return res;
 }
 export async function clearAllStops() { 
   const res = await (await getDb()).clear('stops');
   return res;
+}
+
+export async function saveStopCorrection(correction: StopCorrection) {
+  const res = await (await getDb()).put('stop_corrections', correction);
+  return res;
+}
+export async function getStopCorrectionsByStopId(stopId: string) {
+  return (await getDb()).getAllFromIndex('stop_corrections', 'by-stopId', stopId);
+}
+
+export async function saveLocationProfile(profile: LocationProfile) {
+  const res = await (await getDb()).put('location_profiles', profile);
+  return res;
+}
+export async function getLocationProfile(id: string) {
+  return (await getDb()).get('location_profiles', id);
 }
 
 // Logs
@@ -273,22 +348,80 @@ export async function clearLogs() {
   await db.clear('app_logs');
 }
 
+const BACKUP_SCHEMA = 'rundelivery-backup';
+const BACKUP_APP_VERSION = '1.0.0';
+export const BACKUP_DB_VERSION = DB_VERSION;
+export const BACKUP_STORES = ['companies', 'vehicles', 'daily_entries', 'costs', 'refuels', 'maintenances', 'goals', 'fixed_payments', 'stops', 'app_logs', 'stop_corrections', 'location_profiles'] as const;
+type BackupStoreName = typeof BACKUP_STORES[number];
+export type BackupEnvelope = {
+  schema: typeof BACKUP_SCHEMA;
+  appVersion: string;
+  dbVersion: number;
+  exportedAt: string;
+  data: Partial<Record<BackupStoreName, unknown[]>>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function normalizeBackupData(parsed: unknown): BackupEnvelope {
+  if (!isRecord(parsed)) {
+    throw new Error('O formato do backup é inválido. Esperado um objeto JSON.');
+  }
+
+  // Legacy format: raw object with store arrays
+  const isEnvelope = parsed.schema === BACKUP_SCHEMA || parsed.data !== undefined;
+  const rawData = isEnvelope ? parsed.data : parsed;
+  if (!isRecord(rawData)) {
+    throw new Error('O formato do backup é inválido. Campo "data" deve ser um objeto.');
+  }
+
+  const data: Partial<Record<BackupStoreName, unknown[]>> = {};
+  for (const storeName of BACKUP_STORES) {
+    const value = rawData[storeName];
+    if (value === undefined) continue;
+    if (!Array.isArray(value)) {
+      throw new Error(`Dados inválidos: "${storeName}" deveria ser um array.`);
+    }
+    for (const record of value) {
+      if (!isRecord(record) || typeof record.id !== 'string' || !record.id) {
+        throw new Error(`Registro inválido em "${storeName}": cada item precisa ter um campo "id".`);
+      }
+    }
+    // normalize stops for compatibility
+    if (storeName === 'stops') {
+      data[storeName] = value.map((s) => normalizeStop(s as unknown as Stop));
+    } else {
+      data[storeName] = value;
+    }
+  }
+
+  return {
+    schema: BACKUP_SCHEMA,
+    appVersion: typeof parsed.appVersion === 'string' ? parsed.appVersion : 'legacy',
+    dbVersion: typeof parsed.dbVersion === 'number' ? parsed.dbVersion : 0,
+    exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+    data,
+  };
+}
+
 // Backup & Restore
 export async function exportDbToJson() {
   const db = await getDb();
-  const dataToExport = {
-    companies: await db.getAll('companies'),
-    vehicles: await db.getAll('vehicles'),
-    daily_entries: await db.getAll('daily_entries'),
-    costs: await db.getAll('costs'),
-    refuels: await db.getAll('refuels'),
-    maintenances: await db.getAll('maintenances'),
-    goals: await db.getAll('goals'),
-    fixed_payments: await db.getAll('fixed_payments'),
-    stops: await db.getAll('stops'),
+  const data: Record<string, unknown[]> = {};
+  for (const storeName of BACKUP_STORES) {
+    data[storeName] = await db.getAll(storeName as any);
+  }
+  const envelope: BackupEnvelope = {
+    schema: BACKUP_SCHEMA,
+    appVersion: BACKUP_APP_VERSION,
+    dbVersion: BACKUP_DB_VERSION,
+    exportedAt: new Date().toISOString(),
+    data,
   };
 
-  const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -300,50 +433,31 @@ export async function exportDbToJson() {
 
 export async function importDbFromJson(jsonData: string) {
   const db = await getDb();
-  let data: any;
-
+  let parsed: unknown;
   try {
-    data = JSON.parse(jsonData);
+    parsed = JSON.parse(jsonData);
   } catch {
-    throw new Error('O arquivo nÃ£o contÃ©m JSON vÃ¡lido.');
+    throw new Error('O arquivo não contém JSON válido.');
   }
 
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('O formato do backup Ã© invÃ¡lido. Esperado um objeto JSON.');
-  }
-
-  const stores = ['companies', 'vehicles', 'daily_entries', 'costs', 'refuels', 'maintenances', 'goals', 'fixed_payments', 'stops'] as const;
-
-  // Valida que cada store presente contÃ©m um array de registros com 'id'
-  for (const storeName of stores) {
-    if (data[storeName] !== undefined) {
-      if (!Array.isArray(data[storeName])) {
-        throw new Error(`Dados invÃ¡lidos: "${storeName}" deveria ser um array.`);
-      }
-      for (const record of data[storeName]) {
-        if (!record || typeof record !== 'object' || !record.id) {
-          throw new Error(`Registro invÃ¡lido em "${storeName}": cada item precisa ter um campo "id".`);
-        }
-      }
-    }
-  }
+  const backup = normalizeBackupData(parsed);
+  const stores = BACKUP_STORES;
   
-  // Limpa os dados antigos e insere os novos dentro de uma Ãºnica transaÃ§Ã£o
-  const tx = db.transaction(stores, 'readwrite');
+  // Limpa os dados antigos e insere os novos dentro de uma única transação
+  const tx = db.transaction(stores as any, 'readwrite');
   try {
-    await Promise.all(stores.map(storeName => {
-      const store = tx.objectStore(storeName);
-      return store.clear().then(() => {
-        if (data[storeName]) {
-          return Promise.all(data[storeName].map((record: any) => store.put(record)));
-        }
-      });
+    await Promise.all(stores.map(async (storeName) => {
+      const store = tx.objectStore(storeName as any);
+      await store.clear();
+      const records = backup.data[storeName];
+      if (records && records.length > 0) {
+        await Promise.all(records.map((record: any) => store.put(record)));
+      }
     }));
-      await tx.done;
-    } catch(e) {
-      console.error('Falha na importaÃ§Ã£o', e);
-      tx.abort();
-      throw e;
-    }
+    await tx.done;
+  } catch (e) {
+    console.error('Falha na importação', e);
+    try { tx.abort(); } catch {}
+    throw e;
   }
-
+}

@@ -1,93 +1,77 @@
-// src/lib/__tests__/db-import.test.ts
+﻿// src/lib/__tests__/db-import.test.ts
 import { describe, it, expect } from 'vitest';
-
-// We test the validation logic of importDbFromJson by importing the module
-// Since IndexedDB is not available in test env, we test the validation layer
-// by extracting the validation logic into a testable function.
-
-// For now, we test the validation rules that importDbFromJson would apply:
+import { normalizeBackupData } from '../db';
 
 describe('importDbFromJson validation', () => {
-  // Helper to simulate validation logic from db.ts
-  function validateImportData(jsonData: string) {
-    let data: any;
-
-    try {
-      data = JSON.parse(jsonData);
-    } catch {
-      throw new Error('O arquivo não contém JSON válido.');
-    }
-
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      throw new Error('O formato do backup é inválido. Esperado um objeto JSON.');
-    }
-
-    const stores = ['companies', 'vehicles', 'daily_entries', 'costs', 'refuels', 'maintenances', 'goals', 'fixed_payments', 'stops'] as const;
-
-    for (const storeName of stores) {
-      if (data[storeName] !== undefined) {
-        if (!Array.isArray(data[storeName])) {
-          throw new Error(`Dados inválidos: "${storeName}" deveria ser um array.`);
-        }
-        for (const record of data[storeName]) {
-          if (!record || typeof record !== 'object' || !record.id) {
-            throw new Error(`Registro inválido em "${storeName}": cada item precisa ter um campo "id".`);
-          }
-        }
-      }
-    }
-
-    return data;
-  }
-
   it('should reject invalid JSON', () => {
-    expect(() => validateImportData('not json')).toThrow('O arquivo não contém JSON válido.');
+    expect(() => JSON.parse('not json')).toThrow();
   });
 
   it('should reject arrays at root level', () => {
-    expect(() => validateImportData('[1,2,3]')).toThrow('O formato do backup é inválido');
+    expect(() => normalizeBackupData([1, 2, 3])).toThrow('O formato do backup é inválido');
   });
 
   it('should reject null', () => {
-    expect(() => validateImportData('null')).toThrow('O formato do backup é inválido');
+    expect(() => normalizeBackupData(null)).toThrow('O formato do backup é inválido');
   });
 
   it('should reject primitives', () => {
-    expect(() => validateImportData('"hello"')).toThrow('O formato do backup é inválido');
-    expect(() => validateImportData('42')).toThrow('O formato do backup é inválido');
+    expect(() => normalizeBackupData('hello')).toThrow('O formato do backup é inválido');
+    expect(() => normalizeBackupData(42)).toThrow('O formato do backup é inválido');
   });
 
   it('should reject store that is not an array', () => {
-    expect(() => validateImportData('{"companies":"not array"}')).toThrow('deveria ser um array');
+    expect(() => normalizeBackupData({ companies: 'not array' })).toThrow('deveria ser um array');
   });
 
   it('should reject records without id field', () => {
-    expect(() => validateImportData('{"companies":[{"name":"Test"}]}')).toThrow('precisa ter um campo "id"');
+    expect(() => normalizeBackupData({ companies: [{ name: 'Test' }] })).toThrow('precisa ter um campo "id"');
   });
 
   it('should reject null records in array', () => {
-    expect(() => validateImportData('{"companies":[null]}')).toThrow('precisa ter um campo "id"');
+    expect(() => normalizeBackupData({ companies: [null] })).toThrow('precisa ter um campo "id"');
   });
 
-  it('should accept valid backup data', () => {
-    const validData = JSON.stringify({
+  it('should accept valid legacy backup data', () => {
+    const validData = {
       companies: [{ id: '1', name: 'Test Company' }],
       vehicles: [{ id: '2', plate: 'ABC-1234' }],
-    });
-    expect(() => validateImportData(validData)).not.toThrow();
+    };
+    const result = normalizeBackupData(validData);
+    expect(result.schema).toBe('rundelivery-backup');
+    expect(result.data.companies).toHaveLength(1);
   });
 
   it('should accept empty object (no stores)', () => {
-    expect(() => validateImportData('{}')).not.toThrow();
+    expect(() => normalizeBackupData({})).not.toThrow();
   });
 
   it('should accept empty arrays for stores', () => {
-    const data = JSON.stringify({ companies: [], vehicles: [] });
-    expect(() => validateImportData(data)).not.toThrow();
+    const data = { companies: [], vehicles: [] };
+    expect(() => normalizeBackupData(data)).not.toThrow();
   });
 
   it('should ignore unknown store names', () => {
-    const data = JSON.stringify({ unknown_store: 'anything' });
-    expect(() => validateImportData(data)).not.toThrow();
+    const data = { unknown_store: 'anything' };
+    const result = normalizeBackupData(data);
+    expect((result.data as any).unknown_store).toBeUndefined();
+  });
+
+  it('should accept envelope backup format and normalize stop defaults', () => {
+    const envelope = {
+      schema: 'rundelivery-backup',
+      appVersion: '1.0.0',
+      dbVersion: 8,
+      exportedAt: '2026-12-09T00:00:00.000Z',
+      data: {
+        stops: [{ id: 's1', timestamp: 1733702400000, location: { latitude: 1, longitude: 2 }, status: 'confirmed' }],
+      },
+    };
+    const result = normalizeBackupData(envelope);
+    const stop = (result.data.stops || [])[0] as any;
+    expect(result.dbVersion).toBe(8);
+    expect(stop.date).toBeTruthy();
+    expect(stop.counted).toBe(true);
   });
 });
+
