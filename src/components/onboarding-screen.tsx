@@ -1,4 +1,3 @@
-// src/components/onboarding-screen.tsx
 "use client";
 
 import { useState } from 'react';
@@ -65,8 +64,8 @@ export function OnboardingScreen() {
       setStep(3);
     } else if (step === 3) {
       // Validate vehicle and submit all
-      if (!vehicleName.trim() || !consumption) return alert("Insira o nome e o consumo do veículo.");
-      
+      if (!vehicleName.trim() || !consumption) return alert("Insira o nome e o consumo do ve?culo.");
+
       setIsSubmitting(true);
       try {
         const companyId = crypto.randomUUID();
@@ -92,7 +91,7 @@ export function OnboardingScreen() {
         await refreshCompanies();
         await refreshVehicles();
         setActiveCompanyId(companyId); // set as active
-        
+
         setStep(4);
       } catch (e) {
         console.error("Error creating onboarding data:", e);
@@ -125,27 +124,27 @@ export function OnboardingScreen() {
               <Truck className="h-8 w-8 text-primary" />
             </div>
           )}
-           {step === 4 && (
+          {step === 4 && (
              <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mb-4">
                <CheckCircle2 className="h-8 w-8 text-primary" />
              </div>
-           )}
+          )}
 
           <CardTitle className="text-2xl">
             {step === 1 && "Bem-vindo ao RunDelivery"}
             {step === 2 && "Cadastre sua Empresa"}
-            {step === 3 && "Cadastre seu Veículo"}
+            {step === 3 && "Cadastre seu Ve?culo"}
             {step === 4 && "Tudo pronto!"}
           </CardTitle>
           <CardDescription>
-            {step === 1 && "Para começarmos a contabilizar seus ganhos, precisamos configurar algumas informações básicas. Leva menos de um minuto!"}
-            {step === 2 && "Para quem você vai fazer entregas? Fique tranquilo, você pode adicionar outras empresas depois."}
-            {step === 3 && "Qual veículo você usará para as entregas? Isso ajudará a calcular seus curtos de combustível."}
-            {step === 4 && "Seu aplicativo está configurado e pronto para uso."}
+            {step === 1 && "Para come?armos a contabilizar seus ganhos, precisamos configurar algumas informa??es b?sicas. Leva menos de um minuto!"}
+            {step === 2 && "Para quem voc? vai fazer entregas? Fique tranquilo, voc? pode adicionar outras empresas depois."}
+            {step === 3 && "Qual ve?culo voc? usar? para as entregas? Isso ajudar? a calcular seus custos de combust?vel."}
+            {step === 4 && "Seu aplicativo est? configurado e pronto para uso."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          
+
           {step === 2 && (
             <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
               <div className="space-y-2">
@@ -157,7 +156,7 @@ export function OnboardingScreen() {
                 <Select value={paymentType} onValueChange={(val: any) => setPaymentType(val)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="daily">Diária + Por Entrega</SelectItem>
+                    <SelectItem value="daily">Di?ria + Por Entrega</SelectItem>
                     <SelectItem value="fixed">Fixo (Previsto)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -166,7 +165,7 @@ export function OnboardingScreen() {
               {paymentType === 'daily' && (
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="dailyRate">Diária Base (R$)</Label>
+                    <Label htmlFor="dailyRate">Di?ria Base (R$)</Label>
                     <Input id="dailyRate" type="number" value={dailyRate} onChange={e => setDailyRate(e.target.value)} placeholder="Ex: 50.00" />
                   </div>
                   <div className="space-y-2">
@@ -187,7 +186,7 @@ export function OnboardingScreen() {
           {step === 3 && (
              <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
                 <div className="space-y-2">
-                  <Label htmlFor="vehicleName">Veículo</Label>
+                  <Label htmlFor="vehicleName">Ve?culo</Label>
                   <Input id="vehicleName" value={vehicleName} onChange={e => setVehicleName(e.target.value)} placeholder="Ex: Honda CG 160" />
                 </div>
                 <div className="space-y-2">
@@ -195,9 +194,9 @@ export function OnboardingScreen() {
                   <Input id="plate" value={plate} onChange={e => setPlate(e.target.value)} placeholder="ABC-1234" />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="consumption">Média de Consumo (km/Litro)</Label>
+                  <Label htmlFor="consumption">M?dia de Consumo (km/Litro)</Label>
                   <Input id="consumption" type="number" value={consumption} onChange={e => setConsumption(e.target.value)} placeholder="Ex: 35" />
-                  <p className="text-xs text-muted-foreground">Usado para estimar os gastos com combustível</p>
+                  <p className="text-xs text-muted-foreground">Usado para estimar os gastos com combust?vel</p>
                 </div>
              </div>
           )}
