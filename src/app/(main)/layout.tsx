@@ -26,7 +26,7 @@ export default function MainLayout({
 
   const confirmReset = async () => { 
     const today = format(new Date(), 'yyyy-MM-dd');
-    await clearStopsByDate(today); // limpa apenas o dia atual (n?o apaga hist?rico)
+    await clearStopsByDate(today); // limpa apenas o dia atual (não apaga histórico)
     setCount(0); 
     setIsResetDialogOpen(false); 
   };
@@ -92,7 +92,7 @@ export default function MainLayout({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Zerar contador de hoje?</AlertDialogTitle>
-            <AlertDialogDescription>Esta a??o vai zerar o contador de hoje e remover apenas as paradas registradas HOJE (para recome?ar a contagem do dia). O hist?rico de outros dias n?o ser? apagado.</AlertDialogDescription>
+            <AlertDialogDescription>Esta ação vai zerar o contador de hoje e remover apenas as paradas registradas HOJE (para recomeçar a contagem do dia). O histórico de outros dias não será apagado.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>

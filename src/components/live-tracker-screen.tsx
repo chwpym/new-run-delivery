@@ -130,12 +130,12 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
         .sort((a: Stop, b: Stop) => (b.timestamp || 0) - (a.timestamp || 0))[0];
       if (latest?.location) {
         lastStopLocationRef.current = { latitude: latest.location.latitude, longitude: latest.location.longitude };
-        addLog('?ltima parada carregada para dedupe', { stopId: latest.id, timestamp: latest.timestamp });
+        addLog('Última parada carregada para dedupe', { stopId: latest.id, timestamp: latest.timestamp });
       } else {
         lastStopLocationRef.current = null;
       }
     } catch (error: any) {
-      addLog('Falha ao carregar ?ltima parada para dedupe', { error: error?.message || String(error) }, 'warn');
+      addLog('Falha ao carregar última parada para dedupe', { error: error?.message || String(error) }, 'warn');
     }
   }, []);
 
@@ -157,7 +157,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
   }, [requestWakeLock]);
 
   const handleManualIncrement = () => {
-    if (!navigator.geolocation) return alert('GPS n?o suportado para registrar a localiza??o.');
+    if (!navigator.geolocation) return alert('GPS não suportado para registrar a localização.');
 
     navigator.geolocation.getCurrentPosition(async (position) => {
       const now = Date.now();
@@ -188,7 +188,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
       vibrateSuccess();
     }, (err) => {
       addLog('Falha no GPS ao adicionar parada manual', { code: err.code, message: err.message }, 'error');
-      alert('N?o foi poss?vel obter a localiza??o para a contagem manual. A entrega n?o foi registrada.');
+      alert('Não foi possível obter a localização para a contagem manual. A entrega não foi registrada.');
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   };
 
@@ -196,8 +196,8 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     if (count <= 0) {
       toast({
         variant: 'destructive',
-        title: 'Contador j? est? em zero',
-        description: 'N?o ? poss?vel diminuir abaixo de zero.',
+        title: 'Contador já está em zero',
+        description: 'Não é possível diminuir abaixo de zero.',
       });
       vibrateError();
       return;
@@ -214,10 +214,10 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
         await deleteStop(lastCountedToday.id);
         addLog('Entrega removida manualmente (-1)', { stopId: lastCountedToday.id, date: today });
       } else {
-        addLog('Contador decrementado sem parada encontrada para remo??o', { countBefore: count, date: today }, 'warn');
+        addLog('Contador decrementado sem parada encontrada para remoção', { countBefore: count, date: today }, 'warn');
       }
     } catch (error: any) {
-      addLog('Falha ao remover ?ltima parada no decremento manual', { error: error?.message || String(error) }, 'error');
+      addLog('Falha ao remover última parada no decremento manual', { error: error?.message || String(error) }, 'error');
     }
 
     const next = Math.max(0, count - 1);
@@ -252,12 +252,12 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
         hasRecordedThisStopRef.current = true;
         stopStartTimeRef.current = null;
         stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
-        addLog('Parada ignorada: muito pr?xima da ?ltima parada registrada', { distanceFromLastStop });
+        addLog('Parada ignorada: muito próxima da última parada registrada', { distanceFromLastStop });
         return;
       }
     }
 
-    // Revalida no armazenamento local para evitar duplica??o ap?s rein?cio do rastreamento/app
+    // Revalida no armazenamento local para evitar duplicação após reinício do rastreamento/app
     try {
       const existingStops = await getAllStops();
       const latestExisting = existingStops
@@ -276,7 +276,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
       }
     } catch (error: any) {
       addLog('Falha ao validar duplicidade no armazenamento local', { error: error?.message || String(error) }, 'warn');
-      // segue; neste est?gio ? melhor n?o perder parada por falha de leitura
+      // segue; neste estágio é melhor não perder parada por falha de leitura
     }
 
     if (isRecordingStopRef.current || hasRecordedThisStopRef.current) return;
@@ -311,7 +311,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
       stopStartTimeRef.current = null;
       stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
       hasRecordedThisStopRef.current = true;
-      addLog('Entrega autom?tica contabilizada', {
+      addLog('Entrega automática contabilizada', {
         coords: { latitude: coords.latitude, longitude: coords.longitude },
         timeStoppedSec,
         distanceFromOrigin,
@@ -319,7 +319,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
         totalAfter: nextTotal,
       });
     } catch (error: any) {
-      addLog('Falha ao salvar parada autom?tica', { error: error?.message || String(error) }, 'error');
+      addLog('Falha ao salvar parada automática', { error: error?.message || String(error) }, 'error');
     } finally {
       isRecordingStopRef.current = false;
     }
@@ -363,7 +363,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
       // Parado (com histerese)
       lastPositionRef.current = coords;
 
-      // Se j? registramos uma parada neste ponto, n?o reinicia candidato at? sair do raio de sa?da.
+      // Se já registramos uma parada neste ponto, não reinicia candidato até sair do raio de saída.
       if (hasRecordedThisStopRef.current) {
         return;
       }
@@ -530,7 +530,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     setEntryToEdit(null);
     setIsEntryModalOpen(false);
     setCount(0);
-    // Mant?m paradas no hist?rico para auditoria/aprendizado (n?o apaga dados).
+    // Mantém paradas no histórico para auditoria/aprendizado (não apaga dados).
   };
 
   useEffect(() => {

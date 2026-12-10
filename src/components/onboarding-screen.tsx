@@ -33,7 +33,7 @@ export function OnboardingScreen() {
     if (!file) return;
 
     const confirmed = window.confirm(
-      'Importar este backup agora? Os dados atuais deste dispositivo (se existirem) ser?o substitu?dos pelo conte?do do backup.'
+      'Importar este backup agora? Os dados atuais deste dispositivo (se existirem) serão substituídos pelo conteúdo do backup.'
     );
     if (!confirmed) {
       event.target.value = '';
@@ -44,12 +44,12 @@ export function OnboardingScreen() {
     try {
       const text = await file.text();
       await importDbFromJson(text);
-      alert('Backup importado com sucesso! O aplicativo ser? recarregado.');
+      alert('Backup importado com sucesso! O aplicativo será recarregado.');
       window.location.reload();
     } catch (error) {
       console.error('Erro ao importar backup no onboarding:', error);
       const message = error instanceof Error ? error.message : 'Erro desconhecido ao importar backup.';
-      alert(`N?o foi poss?vel importar o backup. ${message}`);
+      alert(`Não foi possível importar o backup. ${message}`);
     } finally {
       setIsImportingBackup(false);
       event.target.value = '';
@@ -64,7 +64,7 @@ export function OnboardingScreen() {
       setStep(3);
     } else if (step === 3) {
       // Validate vehicle and submit all
-      if (!vehicleName.trim() || !consumption) return alert("Insira o nome e o consumo do ve?culo.");
+      if (!vehicleName.trim() || !consumption) return alert("Insira o nome e o consumo do veículo.");
 
       setIsSubmitting(true);
       try {
@@ -133,14 +133,14 @@ export function OnboardingScreen() {
           <CardTitle className="text-2xl">
             {step === 1 && "Bem-vindo ao RunDelivery"}
             {step === 2 && "Cadastre sua Empresa"}
-            {step === 3 && "Cadastre seu Ve?culo"}
+            {step === 3 && "Cadastre seu Veículo"}
             {step === 4 && "Tudo pronto!"}
           </CardTitle>
           <CardDescription>
-            {step === 1 && "Para come?armos a contabilizar seus ganhos, precisamos configurar algumas informa??es b?sicas. Leva menos de um minuto!"}
-            {step === 2 && "Para quem voc? vai fazer entregas? Fique tranquilo, voc? pode adicionar outras empresas depois."}
-            {step === 3 && "Qual ve?culo voc? usar? para as entregas? Isso ajudar? a calcular seus custos de combust?vel."}
-            {step === 4 && "Seu aplicativo est? configurado e pronto para uso."}
+            {step === 1 && "Para começarmos a contabilizar seus ganhos, precisamos configurar algumas informações básicas. Leva menos de um minuto!"}
+            {step === 2 && "Para quem você vai fazer entregas? Fique tranquilo, você pode adicionar outras empresas depois."}
+            {step === 3 && "Qual veículo você usará para as entregas? Isso ajudará a calcular seus custos de combustível."}
+            {step === 4 && "Seu aplicativo está configurado e pronto para uso."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -156,7 +156,7 @@ export function OnboardingScreen() {
                 <Select value={paymentType} onValueChange={(val: any) => setPaymentType(val)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="daily">Di?ria + Por Entrega</SelectItem>
+                    <SelectItem value="daily">Diária + Por Entrega</SelectItem>
                     <SelectItem value="fixed">Fixo (Previsto)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -165,7 +165,7 @@ export function OnboardingScreen() {
               {paymentType === 'daily' && (
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="dailyRate">Di?ria Base (R$)</Label>
+                    <Label htmlFor="dailyRate">Diária Base (R$)</Label>
                     <Input id="dailyRate" type="number" value={dailyRate} onChange={e => setDailyRate(e.target.value)} placeholder="Ex: 50.00" />
                   </div>
                   <div className="space-y-2">
@@ -186,7 +186,7 @@ export function OnboardingScreen() {
           {step === 3 && (
              <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
                 <div className="space-y-2">
-                  <Label htmlFor="vehicleName">Ve?culo</Label>
+                  <Label htmlFor="vehicleName">Veículo</Label>
                   <Input id="vehicleName" value={vehicleName} onChange={e => setVehicleName(e.target.value)} placeholder="Ex: Honda CG 160" />
                 </div>
                 <div className="space-y-2">
@@ -194,9 +194,9 @@ export function OnboardingScreen() {
                   <Input id="plate" value={plate} onChange={e => setPlate(e.target.value)} placeholder="ABC-1234" />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="consumption">M?dia de Consumo (km/Litro)</Label>
+                  <Label htmlFor="consumption">Média de Consumo (km/Litro)</Label>
                   <Input id="consumption" type="number" value={consumption} onChange={e => setConsumption(e.target.value)} placeholder="Ex: 35" />
-                  <p className="text-xs text-muted-foreground">Usado para estimar os gastos com combust?vel</p>
+                  <p className="text-xs text-muted-foreground">Usado para estimar os gastos com combustível</p>
                 </div>
              </div>
           )}
@@ -204,7 +204,7 @@ export function OnboardingScreen() {
         <CardFooter className="flex flex-col gap-2">
           {step === 1 && (
             <>
-              <Button className="w-full" onClick={() => setStep(2)} disabled={isImportingBackup}>Come?ar configura??o</Button>
+              <Button className="w-full" onClick={() => setStep(2)} disabled={isImportingBackup}>Começar configuração</Button>
               <div className="w-full">
                 <Button
                   className="w-full"
@@ -212,7 +212,7 @@ export function OnboardingScreen() {
                   onClick={() => document.getElementById('onboarding-import-backup')?.click()}
                   disabled={isImportingBackup}
                 >
-                  {isImportingBackup ? 'Importando backup...' : 'J? tenho backup (importar)'}
+                  {isImportingBackup ? 'Importando backup...' : 'Já tenho backup (importar)'}
                 </Button>
                 <input
                   id="onboarding-import-backup"
@@ -224,21 +224,21 @@ export function OnboardingScreen() {
                 />
               </div>
               <p className="text-xs text-muted-foreground text-center">
-                Se voc? j? usava o app, importe o backup JSON para restaurar seus dados neste aparelho/link.
+                Se você já usava o app, importe o backup JSON para restaurar seus dados neste aparelho/link.
               </p>
             </>
           )}
           {step === 2 && (
              <div className="flex w-full justify-between">
                <Button variant="ghost" onClick={() => setStep(1)}>Voltar</Button>
-               <Button onClick={handleNext}>Pr?ximo</Button>
+               <Button onClick={handleNext}>Próximo</Button>
              </div>
           )}
           {step === 3 && (
              <div className="flex w-full justify-between">
                <Button variant="ghost" onClick={() => setStep(2)} disabled={isSubmitting}>Voltar</Button>
                <Button onClick={handleNext} disabled={isSubmitting}>
-                  {isSubmitting ? "Salvando..." : "Finalizar configura??o"}
+                  {isSubmitting ? "Salvando..." : "Finalizar configuração"}
                </Button>
              </div>
           )}

@@ -55,7 +55,7 @@ export function StopsReviewScreen({ onConfirmDelivery }: StopsReviewScreenProps)
         reason: after.status === 'ignored' ? 'reject' : (before.counted !== after.counted ? 'adjust_count' : 'confirm'),
       });
     } catch (e) {
-      console.error('Falha ao salvar corre??o de parada', e);
+      console.error('Falha ao salvar correção de parada', e);
     }
   };
 
@@ -73,7 +73,7 @@ export function StopsReviewScreen({ onConfirmDelivery }: StopsReviewScreenProps)
   };
 
   const handleDelete = async (stop: Stop) => {
-    if (!confirm('Remover esta parada do hist?rico? Isso tamb?m remove a contagem dela.')) return;
+    if (!confirm('Remover esta parada do histórico? Isso também remove a contagem dela.')) return;
     await deleteStop(stop.id);
     try {
       await saveStopCorrection({
@@ -90,7 +90,7 @@ export function StopsReviewScreen({ onConfirmDelivery }: StopsReviewScreenProps)
         reason: 'delete',
       });
     } catch (e) {
-      console.error('Falha ao salvar corre??o de exclus?o', e);
+      console.error('Falha ao salvar correção de exclusão', e);
     }
     await onConfirmDelivery();
     fetchStops();
@@ -113,7 +113,7 @@ export function StopsReviewScreen({ onConfirmDelivery }: StopsReviewScreenProps)
             <Route className="h-6 w-6 text-primary" />
             <div className="flex-1">
               <CardTitle>Auditoria de Paradas</CardTitle>
-              <CardDescription>Veja todas as paradas do dia e corrija contagens quando necess?rio.</CardDescription>
+              <CardDescription>Veja todas as paradas do dia e corrija contagens quando necessário.</CardDescription>
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -158,7 +158,7 @@ function StopCard({ stop, onSave, onDelete, openInMaps }: {
   onDelete: () => void,
   openInMaps: () => void
 }) {
-  const [address, setAddress] = useState<string>(stop.address || 'Carregando endere?o...');
+  const [address, setAddress] = useState<string>(stop.address || 'Carregando endereço...');
   const [category, setCategory] = useState<StopCategory>(stop.category || 'delivery');
 
   useEffect(() => {
@@ -188,7 +188,7 @@ function StopCard({ stop, onSave, onDelete, openInMaps }: {
       <div className='flex justify-between items-start gap-2'>
         <div className="flex-1 min-w-0 pr-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="font-bold truncate text-sm">Parada {stop.source === 'manual' ? 'manual' : 'autom?tica'}</p>
+            <p className="font-bold truncate text-sm">Parada {stop.source === 'manual' ? 'manual' : 'automática'}</p>
             <Badge variant={statusVariant}>{statusLabel}</Badge>
             {counted && <Badge variant="outline">Contada</Badge>}
           </div>
@@ -197,7 +197,7 @@ function StopCard({ stop, onSave, onDelete, openInMaps }: {
           </p>
           <p className="text-xs mt-1 text-primary font-medium break-words">{address}</p>
           {typeof stop.accuracyM === 'number' && (
-            <p className="text-[11px] text-muted-foreground mt-1">Precis?o GPS: ~{Math.round(stop.accuracyM)}m</p>
+            <p className="text-[11px] text-muted-foreground mt-1">Precisão GPS: ~{Math.round(stop.accuracyM)}m</p>
           )}
         </div>
         <Button variant="outline" size="icon" onClick={openInMaps} className="flex-shrink-0">
@@ -207,17 +207,17 @@ function StopCard({ stop, onSave, onDelete, openInMaps }: {
 
       <div className="space-y-2">
         <div>
-          <Label className="text-xs">Classifica??o</Label>
+          <Label className="text-xs">Classificação</Label>
           <Select value={category} onValueChange={(val: StopCategory) => setCategory(val)}>
             <SelectTrigger className="w-full h-8 text-xs mt-1">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="delivery">Entrega</SelectItem>
-              <SelectItem value="traffic_light">Sinal/Sem?foro</SelectItem>
+              <SelectItem value="traffic_light">Sinal/Semáforo</SelectItem>
               <SelectItem value="junction">Cruzamento</SelectItem>
               <SelectItem value="gas_station">Posto de Gasolina</SelectItem>
-              <SelectItem value="other">Parada Aleat?ria</SelectItem>
+              <SelectItem value="other">Parada Aleatória</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -227,7 +227,7 @@ function StopCard({ stop, onSave, onDelete, openInMaps }: {
             <Check className="mr-1 h-3.5 w-3.5" /> {counted ? 'Salvar' : 'Confirmar/Contar'}
           </Button>
           <Button className="h-9 text-xs" variant="secondary" onClick={() => onSave({ status: 'ignored', counted: false, category, address })}>
-            <X className="mr-1 h-3.5 w-3.5" /> Ignorar (n?o contar)
+            <X className="mr-1 h-3.5 w-3.5" /> Ignorar (não contar)
           </Button>
           {stop.status !== 'pending' && (
             <Button className="h-9 text-xs" variant="outline" onClick={() => onSave({ status: 'pending', counted: false, category, address })}>
