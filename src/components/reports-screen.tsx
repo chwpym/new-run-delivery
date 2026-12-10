@@ -204,7 +204,7 @@ export function ReportsScreen() {
                 </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
-                    <Button variant="outline" onClick={handleShareWhatsApp} className="flex-1 whitespace-nowrap bg-green-600/10 text-green-600 hover:bg-green-600/20 border-green-600/20"><Share2 className="h-4 w-4 mr-2" /> Zap</Button>
+                    <Button variant="outline" onClick={handleShareWhatsApp} className="flex-1 whitespace-nowrap bg-primary/10 text-primary hover:bg-primary/20 border-primary/20"><Share2 className="h-4 w-4 mr-2" /> Zap</Button>
                     <Button variant="outline" onClick={handlePrint} className="flex-1 whitespace-nowrap"><Printer className="h-4 w-4 mr-2" /> Imprimir</Button>
                     <Button variant="outline" onClick={handleExportCSV} className="flex-1 whitespace-nowrap"><Download className="h-4 w-4 mr-2" /> Exportar CSV</Button>
                 </div>

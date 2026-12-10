@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Truck, Building2, Package, CheckCircle2 } from "lucide-react";
 import { useApp } from '@/components/providers/app-provider';
-import { saveCompany, saveVehicle } from '@/lib/db';
+import { saveCompany, saveVehicle, importDbFromJson } from '@/lib/db';
 
 export function OnboardingScreen() {
   const { refreshCompanies, refreshVehicles, setActiveCompanyId } = useApp();
@@ -27,6 +27,35 @@ export function OnboardingScreen() {
   const [consumption, setConsumption] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isImportingBackup, setIsImportingBackup] = useState(false);
+
+  const handleImportBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const confirmed = window.confirm(
+      'Importar este backup agora? Os dados atuais deste dispositivo (se existirem) ser?o substitu?dos pelo conte?do do backup.'
+    );
+    if (!confirmed) {
+      event.target.value = '';
+      return;
+    }
+
+    setIsImportingBackup(true);
+    try {
+      const text = await file.text();
+      await importDbFromJson(text);
+      alert('Backup importado com sucesso! O aplicativo ser? recarregado.');
+      window.location.reload();
+    } catch (error) {
+      console.error('Erro ao importar backup no onboarding:', error);
+      const message = error instanceof Error ? error.message : 'Erro desconhecido ao importar backup.';
+      alert(`N?o foi poss?vel importar o backup. ${message}`);
+    } finally {
+      setIsImportingBackup(false);
+      event.target.value = '';
+    }
+  };
 
   const handleNext = async () => {
     if (step === 2) {
@@ -97,8 +126,8 @@ export function OnboardingScreen() {
             </div>
           )}
            {step === 4 && (
-             <div className="mx-auto w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mb-4">
-               <CheckCircle2 className="h-8 w-8 text-green-500" />
+             <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mb-4">
+               <CheckCircle2 className="h-8 w-8 text-primary" />
              </div>
            )}
 
@@ -173,24 +202,49 @@ export function OnboardingScreen() {
              </div>
           )}
         </CardContent>
-        <CardFooter className="flex justify-between">
-          {step === 1 && <Button className="w-full" onClick={() => setStep(2)}>Começar Configuração</Button>}
+        <CardFooter className="flex flex-col gap-2">
+          {step === 1 && (
+            <>
+              <Button className="w-full" onClick={() => setStep(2)} disabled={isImportingBackup}>Come?ar configura??o</Button>
+              <div className="w-full">
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  onClick={() => document.getElementById('onboarding-import-backup')?.click()}
+                  disabled={isImportingBackup}
+                >
+                  {isImportingBackup ? 'Importando backup...' : 'J? tenho backup (importar)'}
+                </Button>
+                <input
+                  id="onboarding-import-backup"
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={handleImportBackup}
+                  disabled={isImportingBackup}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground text-center">
+                Se voc? j? usava o app, importe o backup JSON para restaurar seus dados neste aparelho/link.
+              </p>
+            </>
+          )}
           {step === 2 && (
-             <>
+             <div className="flex w-full justify-between">
                <Button variant="ghost" onClick={() => setStep(1)}>Voltar</Button>
-               <Button onClick={handleNext}>Próximo</Button>
-             </>
+               <Button onClick={handleNext}>Pr?ximo</Button>
+             </div>
           )}
           {step === 3 && (
-             <>
+             <div className="flex w-full justify-between">
                <Button variant="ghost" onClick={() => setStep(2)} disabled={isSubmitting}>Voltar</Button>
                <Button onClick={handleNext} disabled={isSubmitting}>
-                  {isSubmitting ? "Salvando..." : "Finalizar Configuração"}
+                  {isSubmitting ? "Salvando..." : "Finalizar configura??o"}
                </Button>
-             </>
+             </div>
           )}
           {step === 4 && (
-             <Button className="w-full bg-green-600 hover:bg-green-700 text-white" onClick={handleNext}>
+             <Button className="w-full" onClick={handleNext}>
                 Acessar o App
              </Button>
           )}

@@ -313,7 +313,7 @@ export function DailyEntriesScreen({ deliveryCount }: DailyEntriesScreenProps) {
                       </CardTitle>
                     </div>
                     <div className="flex gap-2">
-                      <Button variant="outline" size="icon" className="bg-green-600/10 text-green-600 hover:bg-green-600/20 border-green-600/20" onClick={() => handleShareDailyWhatsApp(entry)}><Share2 className="h-4 w-4" /></Button>
+                      <Button variant="outline" size="icon" className="bg-primary/10 text-primary hover:bg-primary/20 border-primary/20" onClick={() => handleShareDailyWhatsApp(entry)} title="Compartilhar no WhatsApp"><Share2 className="h-4 w-4" /></Button>
                       <Button variant="outline" size="icon" onClick={() => handleOpenModal(entry)}><Edit className="h-4 w-4" /></Button>
                       <Button variant="destructive" size="icon" onClick={() => setEntryToDelete(entry)}><Trash2 className="h-4 w-4" /></Button>
                     </div>

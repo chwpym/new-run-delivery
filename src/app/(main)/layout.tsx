@@ -8,7 +8,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { MainMenu } from "@/components/main-menu";
 import { useApp } from "@/components/providers/app-provider";
-import { clearAllStops } from "@/lib/db";
+import { clearStopsByDate } from "@/lib/db";
+import { format } from 'date-fns';
 
 import { OfflineIndicator } from "@/components/ui/offline-indicator";
 import { OnboardingScreen } from "@/components/onboarding-screen";
@@ -24,8 +25,9 @@ export default function MainLayout({
   const [isResetSessionDialogOpen, setIsResetSessionDialogOpen] = useState(false);
 
   const confirmReset = async () => { 
+    const today = format(new Date(), 'yyyy-MM-dd');
+    await clearStopsByDate(today); // limpa apenas o dia atual (n?o apaga hist?rico)
     setCount(0); 
-    await clearAllStops();
     setIsResetDialogOpen(false); 
   };
 
@@ -86,10 +88,16 @@ export default function MainLayout({
         RunDelivery v1.0.0
       </footer>
 
-      <AlertDialog open={isResetDialogOpen} onOpenChange={setIsResetDialogOpen}>
+            <AlertDialog open={isResetDialogOpen} onOpenChange={setIsResetDialogOpen}>
         <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Zerar contador?</AlertDialogTitle><AlertDialogDescription>Esta ação irá zerar o contador de entregas de hoje e limpar as paradas registradas para a contagem.</AlertDialogDescription></AlertDialogHeader>
-          <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={confirmReset}>Sim, zerar</AlertDialogAction></AlertDialogFooter>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Zerar contador de hoje?</AlertDialogTitle>
+            <AlertDialogDescription>Esta a??o vai zerar o contador de hoje e remover apenas as paradas registradas HOJE (para recome?ar a contagem do dia). O hist?rico de outros dias n?o ser? apagado.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmReset}>Sim, zerar</AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={isResetSessionDialogOpen} onOpenChange={setIsResetSessionDialogOpen}>

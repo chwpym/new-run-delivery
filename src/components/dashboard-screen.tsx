@@ -235,7 +235,7 @@ export function DashboardScreen({ onNavigate }: DashboardScreenProps) {
           <CardDescription>Seu resumo financeiro para o período selecionado.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 grid-cols-2 sm:grid-cols-3">
-          <Card className="p-4 bg-green-600/10 border-green-600 col-span-2 sm:col-span-1">
+          <Card className="p-4 bg-primary/10 border-primary/30 col-span-2 sm:col-span-1">
             <CardHeader className="flex flex-row items-center justify-between pb-2 p-0">
               <CardTitle className="text-sm font-medium">Receita Líquida</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />

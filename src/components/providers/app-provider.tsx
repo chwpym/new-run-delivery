@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import type { Settings, Company, Vehicle } from '@/types';
 import { getAllCompanies, getAllVehicles, getAllStopsByStatus } from '@/lib/db';
+import { format } from 'date-fns';
 
 interface AppContextType {
   // Delivery state
@@ -47,8 +48,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
 
   const updateConfirmedDeliveries = useCallback(async () => {
+    const today = format(new Date(), 'yyyy-MM-dd');
     const confirmedStops = await getAllStopsByStatus('confirmed');
-    setCount(confirmedStops.length);
+    const todaysConfirmed = confirmedStops.filter((s: any) => {
+      const d = s.date || (s.timestamp ? format(new Date(s.timestamp), 'yyyy-MM-dd') : null);
+      return d === today;
+    });
+    setCount(todaysConfirmed.length);
   }, []);
 
   const refreshCompanies = useCallback(async () => {

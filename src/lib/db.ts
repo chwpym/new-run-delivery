@@ -305,6 +305,18 @@ export async function clearAllStops() {
   return res;
 }
 
+export async function deleteStop(id: string) {
+  return (await getDb()).delete('stops', id);
+}
+
+export async function clearStopsByDate(date: string) {
+  const db = await getDb();
+  const stops = await db.getAllFromIndex('stops', 'by-date', date);
+  const tx = db.transaction('stops', 'readwrite');
+  await Promise.all([...stops.map((s) => tx.store.delete(s.id)), tx.done]);
+  return stops.length;
+}
+
 export async function saveStopCorrection(correction: StopCorrection) {
   const res = await (await getDb()).put('stop_corrections', correction);
   return res;

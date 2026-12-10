@@ -10,7 +10,7 @@ import type { Settings, Status, DailyEntry, Vehicle, Stop } from '@/types';
 import type { Company } from '@/types/company';
 import { playErrorSound, playSuccessSound, vibrateError, vibrateSuccess } from '@/lib/alerts';
 import { AddEntryModal } from './add-entry-modal';
-import { getEntryById, saveDailyEntry, saveStop, clearAllStops, addLog, getAllStops } from '@/lib/db';
+import { getEntryById, saveDailyEntry, saveStop, addLog, getAllStops, deleteStop } from '@/lib/db';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -52,6 +52,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<Status>(status);
+  const countRef = useRef<number>(count);
   const originRef = useRef<Company['baseLocation'] | null>(origin);
   const settingsRef = useRef<Settings>(settings);
   const desiredTrackingRef = useRef(false);
@@ -71,6 +72,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
   const hasRecordedThisStopRef = useRef(false);
 
   useEffect(() => { statusRef.current = status; }, [status]);
+  useEffect(() => { countRef.current = count; }, [count]);
   useEffect(() => { originRef.current = origin; }, [origin]);
   useEffect(() => { settingsRef.current = settings; }, [settings]);
 
@@ -155,48 +157,75 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
   }, [requestWakeLock]);
 
   const handleManualIncrement = () => {
-    if (!navigator.geolocation) return alert('GPS não suportado para registrar a localização.');
+    if (!navigator.geolocation) return alert('GPS n?o suportado para registrar a localiza??o.');
 
     navigator.geolocation.getCurrentPosition(async (position) => {
+      const now = Date.now();
       const newStop: Stop = {
-        id: new Date().toISOString(),
-        timestamp: Date.now(),
-        date: format(new Date(), 'yyyy-MM-dd'),
+        id: new Date(now).toISOString(),
+        timestamp: now,
+        date: format(new Date(now), 'yyyy-MM-dd'),
         location: { latitude: position.coords.latitude, longitude: position.coords.longitude },
-        status: 'confirmed', // manual (Etapa 4 vai ajustar semântica)
+        status: 'confirmed',
         source: 'manual',
         counted: true,
         accuracyM: position.coords.accuracy,
+        countedAt: now,
+        distanceFromBaseM: originRef.current ? Math.round(getDistanceInMeters(
+          { latitude: position.coords.latitude, longitude: position.coords.longitude },
+          originRef.current
+        )) : undefined,
       };
       await saveStop(newStop);
-      setCount((prev: number) => prev + 1);
+      const next = countRef.current + 1;
+      countRef.current = next;
+      setCount(next);
       toast({
-        title: 'Parada manual adicionada!',
-        description: 'Entrega registrada com sucesso.',
+        title: 'Entrega adicionada manualmente',
+        description: `Total: ${next}`,
       });
+      addLog('Entrega manual registrada', { id: newStop.id, accuracyM: position.coords.accuracy ?? null });
       vibrateSuccess();
     }, (err) => {
       addLog('Falha no GPS ao adicionar parada manual', { code: err.code, message: err.message }, 'error');
-      alert('Não foi possível obter a localização para a contagem manual. A entrega não foi registrada.');
+      alert('N?o foi poss?vel obter a localiza??o para a contagem manual. A entrega n?o foi registrada.');
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   };
 
-  const handleManualDecrement = () => {
+  const handleManualDecrement = async () => {
     if (count <= 0) {
       toast({
         variant: 'destructive',
-        title: 'Contador já está em zero',
-        description: 'Não é possível diminuir abaixo de zero.',
+        title: 'Contador j? est? em zero',
+        description: 'N?o ? poss?vel diminuir abaixo de zero.',
       });
       vibrateError();
       return;
     }
+
+    try {
+      const stops = await getAllStops();
+      const today = format(new Date(), 'yyyy-MM-dd');
+      const lastCountedToday = stops
+        .filter((s) => (s.date || format(new Date(s.timestamp), 'yyyy-MM-dd')) === today && (s.counted ?? (s.status === 'confirmed')))
+        .sort((a, b) => b.timestamp - a.timestamp)[0];
+
+      if (lastCountedToday) {
+        await deleteStop(lastCountedToday.id);
+        addLog('Entrega removida manualmente (-1)', { stopId: lastCountedToday.id, date: today });
+      } else {
+        addLog('Contador decrementado sem parada encontrada para remo??o', { countBefore: count, date: today }, 'warn');
+      }
+    } catch (error: any) {
+      addLog('Falha ao remover ?ltima parada no decremento manual', { error: error?.message || String(error) }, 'error');
+    }
+
     const next = Math.max(0, count - 1);
     setCount(next);
     vibrateSuccess();
     toast({
       title: 'Entrega removida',
-      description: `Contador: ${next}`,
+      description: `Total: ${next}`,
     });
   };
 
@@ -254,21 +283,26 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     isRecordingStopRef.current = true;
     try {
       const newStop: Stop = {
-        id: new Date().toISOString(),
+        id: new Date(now).toISOString(),
         timestamp: now,
         date: format(new Date(now), 'yyyy-MM-dd'),
         location: { latitude: coords.latitude, longitude: coords.longitude },
-        status: 'pending',
+        status: 'confirmed',
         source: 'auto',
-        counted: false,
+        counted: true,
+        countedAt: now,
         accuracyM: typeof coords.accuracy === 'number' ? coords.accuracy : undefined,
         distanceFromBaseM: Math.round(distanceFromOrigin),
       };
       await saveStop(newStop);
 
+      const nextTotal = countRef.current + 1;
+      countRef.current = nextTotal;
+      setCount(nextTotal);
+
       toast({
-        title: 'Parada automática detectada!',
-        description: 'Verifique na tela de auditoria para confirmar a entrega.',
+        title: 'Entrega contabilizada',
+        description: `Total: ${nextTotal}`,
       });
       playSuccessSound();
       vibrateSuccess();
@@ -277,18 +311,19 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
       stopStartTimeRef.current = null;
       stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
       hasRecordedThisStopRef.current = true;
-      addLog('Parada automática registrada (pendente)', {
+      addLog('Entrega autom?tica contabilizada', {
         coords: { latitude: coords.latitude, longitude: coords.longitude },
         timeStoppedSec,
         distanceFromOrigin,
         accuracyM: coords.accuracy ?? null,
+        totalAfter: nextTotal,
       });
     } catch (error: any) {
-      addLog('Falha ao salvar parada automática', { error: error?.message || String(error) }, 'error');
+      addLog('Falha ao salvar parada autom?tica', { error: error?.message || String(error) }, 'error');
     } finally {
       isRecordingStopRef.current = false;
     }
-  }, [toast]);
+  }, [toast, setCount]);
 
   const processNewPosition = useCallback(async (position: GeolocationPosition) => {
     if (!desiredTrackingRef.current) return;
@@ -495,7 +530,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     setEntryToEdit(null);
     setIsEntryModalOpen(false);
     setCount(0);
-    await clearAllStops();
+    // Mant?m paradas no hist?rico para auditoria/aprendizado (n?o apaga dados).
   };
 
   useEffect(() => {
