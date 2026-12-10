@@ -10,7 +10,7 @@ import type { Settings, Status, DailyEntry, Vehicle, Stop } from '@/types';
 import type { Company } from '@/types/company';
 import { playErrorSound, playSuccessSound, vibrateError, vibrateSuccess } from '@/lib/alerts';
 import { AddEntryModal } from './add-entry-modal';
-import { getEntryById, saveDailyEntry, saveStop, clearAllStops, addLog } from '@/lib/db';
+import { getEntryById, saveDailyEntry, saveStop, clearAllStops, addLog, getAllStops } from '@/lib/db';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -120,6 +120,23 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     }
   }, []);
 
+  const loadLastStopLocation = useCallback(async () => {
+    try {
+      const stops = await getAllStops();
+      const latest = stops
+        .filter((s: Stop) => s?.location && typeof s.location.latitude === 'number' && typeof s.location.longitude === 'number')
+        .sort((a: Stop, b: Stop) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+      if (latest?.location) {
+        lastStopLocationRef.current = { latitude: latest.location.latitude, longitude: latest.location.longitude };
+        addLog('?ltima parada carregada para dedupe', { stopId: latest.id, timestamp: latest.timestamp });
+      } else {
+        lastStopLocationRef.current = null;
+      }
+    } catch (error: any) {
+      addLog('Falha ao carregar ?ltima parada para dedupe', { error: error?.message || String(error) }, 'warn');
+    }
+  }, []);
+
   // Visibilidade: log + tenta recuperar wake lock/watch quando volta para tela
   useEffect(() => {
     const handleVisibilityChange = async () => {
@@ -203,9 +220,34 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     if (lastStopLocationRef.current) {
       const distanceFromLastStop = getDistanceInMeters(coords, lastStopLocationRef.current);
       if (distanceFromLastStop < MIN_DUPLICATE_DISTANCE_M) {
-        addLog('Parada ignorada: muito próxima da última parada registrada', { distanceFromLastStop });
+        hasRecordedThisStopRef.current = true;
+        stopStartTimeRef.current = null;
+        stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
+        addLog('Parada ignorada: muito pr?xima da ?ltima parada registrada', { distanceFromLastStop });
         return;
       }
+    }
+
+    // Revalida no armazenamento local para evitar duplica??o ap?s rein?cio do rastreamento/app
+    try {
+      const existingStops = await getAllStops();
+      const latestExisting = existingStops
+        .filter((s: Stop) => s?.location && typeof s.location.latitude === 'number' && typeof s.location.longitude === 'number')
+        .sort((a: Stop, b: Stop) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+      if (latestExisting?.location) {
+        const distFromLatest = getDistanceInMeters(coords, latestExisting.location);
+        if (distFromLatest < MIN_DUPLICATE_DISTANCE_M) {
+          lastStopLocationRef.current = { latitude: latestExisting.location.latitude, longitude: latestExisting.location.longitude };
+          hasRecordedThisStopRef.current = true;
+          stopStartTimeRef.current = null;
+          stopAnchorRef.current = { latitude: coords.latitude, longitude: coords.longitude };
+          addLog('Parada ignorada: duplicata detectada no armazenamento local', { distanceFromLastStop: distFromLatest, stopId: latestExisting.id });
+          return;
+        }
+      }
+    } catch (error: any) {
+      addLog('Falha ao validar duplicidade no armazenamento local', { error: error?.message || String(error) }, 'warn');
+      // segue; neste est?gio ? melhor n?o perder parada por falha de leitura
     }
 
     if (isRecordingStopRef.current || hasRecordedThisStopRef.current) return;
@@ -285,6 +327,12 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     if (distanceFromAnchor <= ENTER_STOP_RADIUS_M) {
       // Parado (com histerese)
       lastPositionRef.current = coords;
+
+      // Se j? registramos uma parada neste ponto, n?o reinicia candidato at? sair do raio de sa?da.
+      if (hasRecordedThisStopRef.current) {
+        return;
+      }
+
       if (!stopStartTimeRef.current) {
         stopStartTimeRef.current = now;
         stopAnchorRef.current = currentPoint;
@@ -405,6 +453,7 @@ export function LiveTrackerScreen({ count, setCount, settings, companies, vehicl
     hasRecordedThisStopRef.current = false;
     isRecordingStopRef.current = false;
 
+    await loadLastStopLocation();
     await requestWakeLock();
     startWatch();
     addLog('Rastreamento iniciado', {
